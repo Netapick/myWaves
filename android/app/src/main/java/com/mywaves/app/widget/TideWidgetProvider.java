@@ -120,9 +120,15 @@ public class TideWidgetProvider extends AppWidgetProvider {
         Intent open = new Intent(context, MainActivity.class)
                 .setAction(Intent.ACTION_VIEW)
                 .setData(Uri.parse("mywaves-widget://spot/" + Uri.encode(spotId)))
-                .putExtra(EXTRA_SPOT_ID, spotId)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // Un port trouvé par recherche n'existe pas dans l'app : on ouvre simplement l'app.
+        if (!spotId.startsWith("search:")) open.putExtra(EXTRA_SPOT_ID, spotId);
         views.setOnClickPendingIntent(R.id.tide_image, PendingIntent.getActivity(context, id, open, flags));
+        Intent port = new Intent(context, TideWidgetConfigActivity.class)
+                .setData(Uri.parse("mywaves-widget://port/" + id))
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        views.setOnClickPendingIntent(R.id.tide_port, PendingIntent.getActivity(context, id, port, flags));
         Intent refresh = new Intent(context, TideWidgetProvider.class)
                 .setAction(ACTION_REFRESH)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);

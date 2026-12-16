@@ -45,8 +45,16 @@ final class TideRenderer {
 
         boolean wide = w >= 250, tall = h >= 280;
         float edge = w < 150 ? 14 : 20, top = h < 140 ? 10 : 16;
-        float titleRoom = w - edge - 52;
-        text(fit(name, 15, titleRoom, true), edge, top + 18, 15, ACCENT, true, Paint.Align.LEFT);
+        float titleRoom = w - edge - 52 - 14;
+        String title = fit(name, 15, titleRoom, true);
+        text(title, edge, top + 18, 15, ACCENT, true, Paint.Align.LEFT);
+        float caret = edge + p.measureText(title) + 6;
+        Path down = new Path();
+        down.moveTo(caret, top + 11);
+        down.lineTo(caret + 8, top + 11);
+        down.lineTo(caret + 4, top + 16);
+        down.close();
+        c.drawPath(down, p);
 
         refreshIcon(w - 32, 32);
 
@@ -202,17 +210,28 @@ final class TideRenderer {
         p.setStyle(Paint.Style.FILL);
         p.setColor(BOX);
         c.drawCircle(cx, cy, 16, p);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(2.2f);
-        p.setStrokeCap(Paint.Cap.ROUND);
+        // Icône « refresh » Material, dessinée en 24 unités puis ramenée à 20 dp.
+        Path a = new Path();
+        a.moveTo(17.65f, 6.35f);
+        a.cubicTo(16.2f, 4.9f, 14.21f, 4f, 12f, 4f);
+        a.cubicTo(7.58f, 4f, 4.01f, 7.58f, 4f, 12f);
+        a.cubicTo(3.99f, 16.42f, 7.57f, 20f, 12f, 20f);
+        a.cubicTo(15.73f, 20f, 18.84f, 17.45f, 19.73f, 14f);
+        a.lineTo(17.65f, 14f);
+        a.cubicTo(16.83f, 16.33f, 14.61f, 18f, 12f, 18f);
+        a.cubicTo(8.69f, 18f, 6f, 15.31f, 6f, 12f);
+        a.cubicTo(6f, 8.69f, 8.69f, 6f, 12f, 6f);
+        a.cubicTo(13.66f, 6f, 15.14f, 6.69f, 16.22f, 7.78f);
+        a.lineTo(13f, 11f);
+        a.lineTo(20f, 11f);
+        a.lineTo(20f, 4f);
+        a.close();
+        c.save();
+        c.translate(cx - 10, cy - 10);
+        c.scale(20 / 24f, 20 / 24f);
         p.setColor(INK);
-        c.drawArc(new RectF(cx - 7, cy - 7, cx + 7, cy + 7), 25, 310, false, p);
-        Path tip = new Path();
-        tip.moveTo(cx + 7.5f, cy - 8.5f);
-        tip.lineTo(cx + 7.5f, cy - 2.5f);
-        tip.lineTo(cx + 1.5f, cy - 2.5f);
-        c.drawPath(tip, p);
-        p.setStyle(Paint.Style.FILL);
+        c.drawPath(a, p);
+        c.restore();
     }
 
     private void style(float size, int color, boolean bold, Paint.Align align) {
