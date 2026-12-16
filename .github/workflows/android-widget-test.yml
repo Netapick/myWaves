@@ -1,0 +1,38 @@
+name: APK de test (widget)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [widget-android]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Nom de l'app de test
+        run: sed -i 's/>myWaves</>myWaves test</g' android/app/src/main/res/values/strings.xml
+      - name: Compiler
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug -PtestSuffix=.widgettest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: myWaves-widget-test
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

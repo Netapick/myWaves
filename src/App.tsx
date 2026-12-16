@@ -8,8 +8,10 @@ import { MapPage } from './pages/MapPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { LinksPage } from './pages/LinksPage'
 import { AboutPage } from './pages/AboutPage'
+import { useWidgetBridge } from './native/widgetBridge'
 
 function App() {
+  useWidgetBridge()
   return (
     <div className="flex min-h-full flex-col">
       <NavBar />

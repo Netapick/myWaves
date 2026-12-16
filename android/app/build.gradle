@@ -17,6 +17,12 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // APK de test (CI) : -PtestSuffix=.widgettest l'installe à côté de myWaves.
+            if (project.hasProperty('testSuffix')) {
+                applicationIdSuffix project.property('testSuffix')
+            }
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'

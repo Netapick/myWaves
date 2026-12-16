@@ -1,0 +1,239 @@
+package com.mywaves.app.widget;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
+import org.json.JSONArray;
+
+/** Dessine le widget dans un bitmap. Toutes les cotes sont en dp. */
+final class TideRenderer {
+    private static final int GROUND = 0xFF063B45, WATER = 0xFF0D5C69, BOX = 0xFF1A6E7B,
+            ACCENT = 0xFF7DF0DC, SOFT = 0xFFB9DDE0, INK = 0xFFFFFFFF, SUN = 0xFFFFCC33;
+    private static final TimeZone ZONE = TimeZone.getTimeZone("Europe/Paris");
+    private static final String[] COMPASS = {"N", "NE", "E", "SE", "S", "SO", "O", "NO"};
+
+    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private Canvas c;
+
+    Bitmap draw(int w, int h, float scale, String name, TideData d, String message, long now) {
+        Bitmap bmp = Bitmap.createBitmap(Math.round(w * scale), Math.round(h * scale), Bitmap.Config.ARGB_8888);
+        c = new Canvas(bmp);
+        c.scale(scale, scale);
+        Path clip = new Path();
+        clip.addRoundRect(new RectF(0, 0, w, h), 26, 26, Path.Direction.CW);
+        c.clipPath(clip);
+        c.drawColor(GROUND);
+
+        boolean wide = w >= 250, tall = h >= 280;
+        float edge = w < 150 ? 14 : 20, top = h < 140 ? 10 : 16;
+        float titleRoom = w - edge - 52;
+        text(fit(name, 15, titleRoom, true), edge, top + 15, 15, ACCENT, true, Paint.Align.LEFT);
+
+        refreshIcon(w - 32, 32);
+
+        if (d == null || d.tide.isEmpty()) {
+            text(fit(message, 15, w - 2 * edge, false), edge, h / 2f + 8, 15, INK, false, Paint.Align.LEFT);
+            return bmp;
+        }
+
+        boolean metres = d.hasDatum;
+        TideData.Extreme next = d.next(now);
+        String wave = "–", meta = "de vagues";
+        JSONArray cur = null;
+        for (int i = 0; i < d.waves.length(); i++) {
+            JSONArray row = d.waves.optJSONArray(i);
+            if (row != null && row.optLong(0) <= now) cur = row;
+        }
+        if (cur != null) {
+            wave = num(cur.optDouble(1), 1) + " m";
+            if (cur.optDouble(2) > 0) meta += " · " + Math.round(cur.optDouble(2)) + " s";
+            if (wide && w >= 330 && cur.optDouble(3) >= 0) meta += " · " + COMPASS[(int) Math.round(cur.optDouble(3) / 45) % 8];
+        }
+        if (now - d.fetchedAt > 3 * TideData.HOUR) meta = "données de " + clock(d.fetchedAt);
+
+        float hero = h < 140 ? 28 : 34;
+        float y = top + 20 + hero;
+        float leftRoom = wide ? w * 0.5f - edge : w - 2 * edge;
+        text(fit(wave, hero, leftRoom, true), edge, y, hero, INK, true, Paint.Align.LEFT);
+        boolean showMeta = h >= 180;
+        if (showMeta) {
+            y += 22;
+            text(fit(meta, 14, wide ? w * 0.52f - edge : w - 2 * edge, false), edge, y, 14, SOFT, false, Paint.Align.LEFT);
+        }
+
+        int coef = d.coefficient(now);
+        String coefText = coef > 0 ? "Coef ≈ " + coef : null;
+        if (wide) {
+            float x = w - edge, ry = top + 20 + 26;
+            if (next != null) {
+                text(next.high ? "Pleine mer" : "Basse mer", x, ry, 15, ACCENT, true, Paint.Align.RIGHT);
+                String when = clock(next.t) + (metres && w >= 300 ? " · " + num(next.v, 1) + " m" : "");
+                text(when, x, ry + 21, 15, INK, false, Paint.Align.RIGHT);
+            }
+            if (coefText != null && h >= 180) text(coefText, x, ry + 42, 15, SOFT, false, Paint.Align.RIGHT);
+        } else if (coefText != null && h >= 200) {
+            y += 19;
+            text(coefText, edge, y, 13, SOFT, false, Paint.Align.LEFT);
+        }
+
+        Calendar cal = Calendar.getInstance(ZONE, Locale.FRANCE);
+        cal.setTimeInMillis(now);
+        cal.set(Calendar.HOUR_OF_DAY, 0);
+        cal.set(Calendar.MINUTE, 0);
+        cal.set(Calendar.SECOND, 0);
+        cal.set(Calendar.MILLISECOND, 0);
+        long start = cal.getTimeInMillis();
+        cal.add(Calendar.DAY_OF_MONTH, 1);
+        long end = cal.getTimeInMillis();
+
+        float seaTop = y + 6;
+        float footer = tall ? 0 : (wide ? (h >= 190 ? 26 : 0) : 30);
+        float seaH = tall ? Math.min(130, h * 0.28f) : h - seaTop - footer;
+        float t0 = seaTop + Math.min(30, seaH * 0.38f), t1 = seaTop + seaH * 0.8f;
+        if (t1 < t0 + 8) t1 = t0 + 8;
+
+        int n = 96;
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+        double[] v = new double[n + 1];
+        for (int i = 0; i <= n; i++) {
+            v[i] = d.levelAt(start + (end - start) * i / n);
+            lo = Math.min(lo, v[i]);
+            hi = Math.max(hi, v[i]);
+        }
+        double span = Math.max(0.01, hi - lo);
+        Path line = new Path(), water = new Path();
+        for (int i = 0; i <= n; i++) {
+            float px = w * i / (float) n, py = (float) (t0 + (1 - (v[i] - lo) / span) * (t1 - t0));
+            if (i == 0) line.moveTo(px, py);
+            else line.lineTo(px, py);
+        }
+        water.addPath(line);
+        water.lineTo(w, h);
+        water.lineTo(0, h);
+        water.close();
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(WATER);
+        c.drawPath(water, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2.5f);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setColor(ACCENT);
+        c.drawPath(line, p);
+        p.setStyle(Paint.Style.FILL);
+
+        float nx = w * (now - start) / (float) (end - start);
+        float ny = (float) (t0 + (1 - (d.levelAt(now) - lo) / span) * (t1 - t0));
+        p.setColor(GROUND);
+        c.drawCircle(nx, ny, 9, p);
+        p.setColor(SUN);
+        c.drawCircle(nx, ny, 6, p);
+
+        String level = null;
+        if (!Double.isNaN(d.gaugeValue) && now - d.gaugeTime < 45 * 60_000L) level = num(d.gaugeValue, 2) + " m";
+        else if (metres) level = "≈ " + num(d.levelAt(now), 2) + " m";
+        if (level != null && seaH >= 55) {
+            style(13, INK, true, Paint.Align.CENTER);
+            float tw = p.measureText(level) + 14;
+            float cx = Math.max(tw / 2 + 6, Math.min(w - tw / 2 - 6, nx));
+            float bottom = ny - 12;
+            p.setColor(BOX);
+            c.drawRoundRect(new RectF(cx - tw / 2, bottom - 20, cx + tw / 2, bottom), 10, 10, p);
+            text(level, cx, bottom - 5.5f, 13, INK, true, Paint.Align.CENTER);
+        }
+
+        if (!wide && !tall) {
+            if (next != null) {
+                text(fit((next.high ? "Haute " : "Basse ") + clock(next.t), 13, w - 2 * edge, true),
+                        edge, h - 14, 13, INK, true, Paint.Align.LEFT);
+            }
+            return bmp;
+        }
+        float axisY = tall ? seaTop + seaH + 14 : h - 11;
+        if (tall || h >= 190) {
+            int[] hours = w < 230 ? new int[]{6, 18} : new int[]{6, 12, 18};
+            for (int hour : hours) text(hour + " h", w * hour / 24f, axisY, 12, SOFT, false, Paint.Align.CENTER);
+        }
+        if (tall) {
+            List<TideData.Extreme> rows = new ArrayList<>();
+            for (TideData.Extreme e : d.tide) if (e.t >= start && e.t < end + TideData.DAY / 2) rows.add(e);
+            float ry = axisY + 34;
+            float pitch = 30;
+            int fits = Math.max(0, (int) ((h - 12 - ry) / pitch) + 1);
+            int from = Math.min(Math.max(0, rows.indexOf(next) - fits + 1), Math.max(0, rows.size() - fits));
+            for (int i = from; i < rows.size() && i < from + fits; i++) {
+                TideData.Extreme e = rows.get(i);
+                boolean on = e == next;
+                int color = on ? ACCENT : (e.t <= now ? SOFT : INK);
+                String kind = e.high ? "Haute" : "Basse";
+                if (wide) {
+                    text(kind, edge, ry, 15, color, on, Paint.Align.LEFT);
+                    text(clock(e.t), edge + 62, ry, 15, color, on, Paint.Align.LEFT);
+                    if (metres) text(num(e.v, 1) + " m", w - edge, ry, 15, color, on, Paint.Align.RIGHT);
+                } else {
+                    text(fit(kind + " " + clock(e.t), 13, w - 2 * edge, on), edge, ry, 13, color, on, Paint.Align.LEFT);
+                }
+                ry += pitch;
+            }
+        }
+        return bmp;
+    }
+
+    private void refreshIcon(float cx, float cy) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(BOX);
+        c.drawCircle(cx, cy, 16, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2.2f);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setColor(INK);
+        c.drawArc(new RectF(cx - 7, cy - 7, cx + 7, cy + 7), -20, 300, false, p);
+        Path tip = new Path();
+        tip.moveTo(cx + 7.5f, cy - 8.5f);
+        tip.lineTo(cx + 7.5f, cy - 2.5f);
+        tip.lineTo(cx + 1.5f, cy - 2.5f);
+        c.drawPath(tip, p);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    private void style(float size, int color, boolean bold, Paint.Align align) {
+        p.setStyle(Paint.Style.FILL);
+        p.setTextSize(size);
+        p.setColor(color);
+        p.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        p.setTextAlign(align);
+        p.setFontFeatureSettings("tnum");
+    }
+
+    private void text(String s, float x, float y, float size, int color, boolean bold, Paint.Align align) {
+        style(size, color, bold, align);
+        c.drawText(s, x, y, p);
+    }
+
+    private String fit(String s, float size, float room, boolean bold) {
+        style(size, INK, bold, Paint.Align.LEFT);
+        if (p.measureText(s) <= room) return s;
+        String t = s;
+        while (t.length() > 1 && p.measureText(t + "…") > room) t = t.substring(0, t.length() - 1);
+        return t.trim() + "…";
+    }
+
+    private static String num(double v, int decimals) {
+        return String.format(Locale.FRANCE, "%." + decimals + "f", v);
+    }
+
+    private static String clock(long t) {
+        SimpleDateFormat f = new SimpleDateFormat("HH:mm", Locale.FRANCE);
+        f.setTimeZone(ZONE);
+        return f.format(new Date(t));
+    }
+}
