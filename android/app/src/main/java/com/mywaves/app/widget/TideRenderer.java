@@ -45,16 +45,15 @@ final class TideRenderer {
 
         boolean wide = w >= 250, tall = h >= 280;
         float edge = w < 150 ? 14 : 20, top = h < 140 ? 10 : 16;
-        float titleRoom = w - edge - 52 - 14;
+        float titleRoom = w - edge - 52 - 22;
         String title = fit(name, 15, titleRoom, true);
         text(title, edge, top + 18, 15, ACCENT, true, Paint.Align.LEFT);
-        float caret = edge + p.measureText(title) + 6;
-        Path down = new Path();
-        down.moveTo(caret, top + 11);
-        down.lineTo(caret + 8, top + 11);
-        down.lineTo(caret + 4, top + 16);
-        down.close();
-        c.drawPath(down, p);
+        float caret = edge + p.measureText(title) + 2;
+        Path chevron = new Path();
+        chevron.moveTo(caret + 7.5f, top + 6.75f);
+        chevron.lineTo(caret + 13.75f, top + 13);
+        chevron.lineTo(caret + 7.5f, top + 19.25f);
+        stroke(chevron, ACCENT, 1.6f);
 
         refreshIcon(w - 32, 32);
 
@@ -83,6 +82,20 @@ final class TideRenderer {
         float y = top + (roomy ? 33 : 20) + hero;
         float leftRoom = wide ? w * 0.5f - edge : w - 2 * edge;
         text(fit(wave, hero, leftRoom, true), edge, y, hero, INK, true, Paint.Align.LEFT);
+        if (!wide && !tall && w >= 175) {
+            Path waves = new Path();
+            for (int k = 0; k < 3; k++) {
+                float b = 7 + 4 * k;
+                waves.moveTo(2.6f, b);
+                waves.cubicTo(4.6f, b - 2.4f, 7f, b - 2.4f, 10f, b - 0.6f);
+                waves.cubicTo(13f, b + 1.2f, 15.4f, b + 1.2f, 17.4f, b - 1.2f);
+            }
+            c.save();
+            c.translate(w - 16 - 34, y - 16);
+            c.scale(1.7f, 1.7f);
+            stroke(waves, ACCENT, 1.41f);
+            c.restore();
+        }
         boolean showMeta = h >= 180;
         if (showMeta) {
             y += roomy ? 26 : 22;
@@ -117,8 +130,8 @@ final class TideRenderer {
         float seaTop = y + 6;
         float footer = tall ? 0 : (wide ? (h >= 190 ? 26 : 0) : 30);
         float seaH = tall ? Math.min(130, h * 0.28f) : h - seaTop - footer;
-        float t0 = seaTop + Math.min(30, seaH * (roomy && !tall ? 0.33f : 0.38f)), t1 = seaTop + seaH * (roomy && !tall ? 0.72f : 0.8f);
-        if (t1 < t0 + 8) t1 = t0 + 8;
+        boolean tag = seaH >= 47;
+        float t0 = seaTop + (tag ? 27 : 10), t1 = Math.max(t0 + 8, seaTop + seaH * (tag ? 0.8f : 0.72f));
 
         int n = 96;
         double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
@@ -128,12 +141,15 @@ final class TideRenderer {
             lo = Math.min(lo, v[i]);
             hi = Math.max(hi, v[i]);
         }
-        double span = Math.max(0.01, hi - lo);
+        lo -= 0.1;
+        hi += 0.1;
+        double span = hi - lo;
         Path line = new Path(), water = new Path();
         for (int i = 0; i <= n; i++) {
-            float px = w * i / (float) n, py = (float) (t0 + (1 - (v[i] - lo) / span) * (t1 - t0));
-            if (i == 0) line.moveTo(px, py);
-            else line.lineTo(px, py);
+            float px = 13 + (w - 26) * i / (float) n, py = (float) (t0 + (1 - (v[i] - lo) / span) * (t1 - t0));
+            if (i == 0) line.moveTo(0, py);
+            line.lineTo(px, py);
+            if (i == n) line.lineTo(w, py);
         }
         water.addPath(line);
         water.lineTo(w, h);
@@ -149,7 +165,7 @@ final class TideRenderer {
         c.drawPath(line, p);
         p.setStyle(Paint.Style.FILL);
 
-        float nx = w * (now - start) / (float) (end - start);
+        float nx = 13 + (w - 26) * (now - start) / (float) (end - start);
         float ny = (float) (t0 + (1 - (d.levelAt(now) - lo) / span) * (t1 - t0));
         p.setColor(GROUND);
         c.drawCircle(nx, ny, 9, p);
@@ -161,12 +177,12 @@ final class TideRenderer {
         else if (metres) level = "≈ " + num(d.levelAt(now), 2) + " m";
         if (level != null && seaH >= 55) {
             style(13, INK, true, Paint.Align.CENTER);
-            float tw = p.measureText(level) + 14;
+            float tw = p.measureText(level) + 12;
             float cx = Math.max(tw / 2 + 6, Math.min(w - tw / 2 - 6, nx));
-            float bottom = ny - 12;
+            float bottom = ny - 8;
             p.setColor(BOX);
-            c.drawRoundRect(new RectF(cx - tw / 2, bottom - 20, cx + tw / 2, bottom), 10, 10, p);
-            text(level, cx, bottom - 5.5f, 13, INK, true, Paint.Align.CENTER);
+            c.drawRoundRect(new RectF(cx - tw / 2, bottom - 17, cx + tw / 2, bottom), 8.5f, 8.5f, p);
+            text(level, cx, bottom - 4f, 13, INK, true, Paint.Align.CENTER);
         }
 
         if (!wide && !tall) {
@@ -179,14 +195,15 @@ final class TideRenderer {
         float axisY = tall ? seaTop + seaH + 14 : h - 20;
         if (tall || h >= 190) {
             int[] hours = w < 230 ? new int[]{6, 18} : new int[]{6, 12, 18};
-            for (int hour : hours) text((hour < 10 ? "0" : "") + hour + " h", w * hour / 24f, axisY, 12, SOFT, false, Paint.Align.CENTER);
+            for (int hour : hours) text((hour < 10 ? "0" : "") + hour + " h", 13 + (w - 26) * hour / 24f, axisY, 12, SOFT, false, Paint.Align.CENTER);
         }
         if (tall) {
             List<TideData.Extreme> rows = new ArrayList<>();
             for (TideData.Extreme e : d.tide) if (e.t >= start && e.t < end + TideData.DAY / 2) rows.add(e);
-            float ry = axisY + 34;
-            float pitch = 30;
-            int fits = Math.max(0, (int) ((h - 12 - ry) / pitch) + 1);
+            float room = h - axisY - 26;
+            int fits = Math.max(1, Math.min(rows.size(), (int) (room / 34)));
+            float pitch = room / fits;
+            float ry = axisY + 10 + pitch / 2 + 5;
             int from = Math.min(Math.max(0, rows.indexOf(next) - fits + 1), Math.max(0, rows.size() - fits));
             for (int i = from; i < rows.size() && i < from + fits; i++) {
                 TideData.Extreme e = rows.get(i);
@@ -195,7 +212,7 @@ final class TideRenderer {
                 String kind = e.high ? "Haute" : "Basse";
                 if (wide) {
                     text(kind, edge, ry, 15, color, on, Paint.Align.LEFT);
-                    text(clock(e.t), edge + 62, ry, 15, color, on, Paint.Align.LEFT);
+                    text(clock(e.t), edge + 50, ry, 15, color, on, Paint.Align.LEFT);
                     if (metres) text(num(e.v, 1) + " m", w - edge, ry, 15, color, on, Paint.Align.RIGHT);
                 } else {
                     text(fit(kind + " " + clock(e.t), 13, w - 2 * edge, on), edge, ry, 13, color, on, Paint.Align.LEFT);
@@ -206,31 +223,31 @@ final class TideRenderer {
         return bmp;
     }
 
+    private void stroke(Path path, int color, float width) {
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(width);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        p.setColor(color);
+        c.drawPath(path, p);
+        p.setStyle(Paint.Style.FILL);
+    }
+
     private void refreshIcon(float cx, float cy) {
         p.setStyle(Paint.Style.FILL);
         p.setColor(BOX);
         c.drawCircle(cx, cy, 16, p);
-        // Icône « refresh » Material, dessinée en 24 unités puis ramenée à 20 dp.
+        // Même flèche que le widget Claude (arrowClockwise), tracée sur une grille de 256.
         Path a = new Path();
-        a.moveTo(17.65f, 6.35f);
-        a.cubicTo(16.2f, 4.9f, 14.21f, 4f, 12f, 4f);
-        a.cubicTo(7.58f, 4f, 4.01f, 7.58f, 4f, 12f);
-        a.cubicTo(3.99f, 16.42f, 7.57f, 20f, 12f, 20f);
-        a.cubicTo(15.73f, 20f, 18.84f, 17.45f, 19.73f, 14f);
-        a.lineTo(17.65f, 14f);
-        a.cubicTo(16.83f, 16.33f, 14.61f, 18f, 12f, 18f);
-        a.cubicTo(8.69f, 18f, 6f, 15.31f, 6f, 12f);
-        a.cubicTo(6f, 8.69f, 8.69f, 6f, 12f, 6f);
-        a.cubicTo(13.66f, 6f, 15.14f, 6.69f, 16.22f, 7.78f);
-        a.lineTo(13f, 11f);
-        a.lineTo(20f, 11f);
-        a.lineTo(20f, 4f);
-        a.close();
+        a.addArc(new RectF(40, 40, 216, 216), 45, 270);
+        a.lineTo(224, 98);
+        a.moveTo(176, 98);
+        a.lineTo(224, 98);
+        a.lineTo(224, 50);
         c.save();
         c.translate(cx - 10, cy - 10);
-        c.scale(20 / 24f, 20 / 24f);
-        p.setColor(INK);
-        c.drawPath(a, p);
+        c.scale(20 / 256f, 20 / 256f);
+        stroke(a, INK, 25);
         c.restore();
     }
 
