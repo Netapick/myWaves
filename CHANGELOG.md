@@ -7,6 +7,16 @@ Toutes les évolutions notables de myWaves sont listées ici, par version.
 > déjà distribués ; ils pointent tous sur le même commit initial et ne
 > reflètent donc pas l'état réel du code à l'époque de chaque version.
 
+## 1.5.0 — 2026-12-16
+
+- Nouveau **widget Android** pour l'écran d'accueil : marée du jour, prochaine
+  pleine ou basse mer, coefficient et vagues.
+- Choix du port directement depuis le widget (spots de l'app ou recherche
+  libre). Hors marégraphe, les hauteurs sont estimées et marquées « ≈ ».
+- Port des Sablons : hauteur d'eau sur le seuil, avec un panneau rouge
+  clignotant sous la hauteur d'alerte réglée dans l'app.
+- Android uniquement, pas de nouvelle version Windows.
+
 ## 1.4.5 — 2026-08-25
 
 - Détection des étales revue en profondeur : ancrée sur les extrema de marée

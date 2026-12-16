@@ -1,0 +1,77 @@
+name: Publier la release Android
+
+# À lancer à la main depuis l'onglet Actions. Nécessite le secret ANDROID_KEYSTORE_B64 :
+# le debug.keystore qui a signé les APK déjà distribués, encodé en base64.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier la version et la clé
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Le secret ANDROID_KEYSTORE_B64 n'existe pas (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          VERSION=$(node -p "require('./package.json').version")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "::error::La release v$VERSION existe déjà."
+            exit 1
+          fi
+          mkdir -p ~/.android
+          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > ~/.android/debug.keystore
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - run: npm ci
+      - run: npx vitest run
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Compiler
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Vérifier que la signature est la même que la version publiée
+        run: |
+          cp "android/app/build/outputs/apk/debug/myWaves_${VERSION}-debug.apk" "myWaves_${VERSION}.apk"
+          mkdir previous
+          gh release download -p 'myWaves_*.apk' -p latest.json -D previous
+          SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          cert() { "$SIGNER" verify --print-certs "$1" | grep -m1 'SHA-256 digest' | awk '{print $NF}'; }
+          OLD=$(cert previous/myWaves_*.apk)
+          NEW=$(cert "myWaves_${VERSION}.apk")
+          echo "publiée : $OLD"
+          echo "nouvelle : $NEW"
+          if [ -z "$OLD" ] || [ "$OLD" != "$NEW" ]; then
+            echo "::error::Signature différente : ce n'est pas le bon debug.keystore. Rien n'a été publié."
+            exit 1
+          fi
+
+      - name: Publier
+        run: |
+          awk -v v="$VERSION" '$0 ~ "^## " {on = index($0, "## " v " ") == 1; next} on' CHANGELOG.md > notes.md
+          # latest.json de la release précédente : sans lui, l'updater Windows tomberait sur un 404.
+          gh release create "v$VERSION" "myWaves_${VERSION}.apk" previous/latest.json \
+            --target "$GITHUB_SHA" --title "myWaves $VERSION" --notes-file notes.md --latest
