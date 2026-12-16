@@ -25,7 +25,7 @@ function withAppTide(spot: Spot): WidgetSpot {
 }
 
 interface WidgetBridgePlugin {
-  setSpots(options: { spots: WidgetSpot[]; sillHeightM: number }): Promise<void>
+  setSpots(options: { spots: WidgetSpot[]; sillHeightM: number; sillAlertClearanceM: number }): Promise<void>
   addListener(
     event: 'openSpot',
     listener: (data: { spotId: string }) => void,
@@ -44,14 +44,15 @@ export function useWidgetBridge(): void {
   const favorites = useFavoriteSpots()
   const { settings, loaded } = useSettings()
   const sillHeightM = settings.sillHeightM
+  const sillAlertClearanceM = settings.sillAlertClearanceM
   const android = Capacitor.getPlatform() === 'android'
 
   useEffect(() => {
     if (!android || !favorites || !loaded) return
     const byId = new Map<string, Spot>()
     for (const spot of [...SEED_SPOTS, ...favorites]) byId.set(spot.id, { ...byId.get(spot.id), ...spot })
-    WidgetBridge.setSpots({ spots: [...byId.values()].map(withAppTide), sillHeightM }).catch((e: unknown) => console.warn('widget', e))
-  }, [android, favorites, loaded, sillHeightM])
+    WidgetBridge.setSpots({ spots: [...byId.values()].map(withAppTide), sillHeightM, sillAlertClearanceM }).catch((e: unknown) => console.warn('widget', e))
+  }, [android, favorites, loaded, sillHeightM, sillAlertClearanceM])
 
   useEffect(() => {
     if (!android) return

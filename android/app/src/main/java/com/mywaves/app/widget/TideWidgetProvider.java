@@ -115,7 +115,7 @@ public class TideWidgetProvider extends AppWidgetProvider {
         boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.tide_widget);
-        TideRenderer renderer = new TideRenderer(night, "saint-malo-sablons".equals(spotId) ? prefs.getFloat("sill", 2f) : Double.NaN);
+        TideRenderer renderer = new TideRenderer(night, "saint-malo-sablons".equals(spotId) ? prefs.getFloat("sill", 2f) : Double.NaN, prefs.getFloat("sillAlert", 0.5f));
         android.graphics.Bitmap image = renderer.draw(w, h, scale, name, data, message, now);
         if (renderer.alarm) {
             // Deux images à envoyer au lanceur : moitié moins de pixels chacune.

@@ -42,6 +42,7 @@ public class WidgetBridgePlugin extends Plugin {
         }
         TideWidgetProvider.prefs(getContext()).edit().putString("spots", spots.toString())
                 .putFloat("sill", call.getFloat("sillHeightM", 2f))
+                .putFloat("sillAlert", call.getFloat("sillAlertClearanceM", 0.5f))
                 .apply();
         getContext().sendBroadcast(new Intent(getContext(), TideWidgetProvider.class)
                 .setAction(TideWidgetProvider.ACTION_REFRESH));

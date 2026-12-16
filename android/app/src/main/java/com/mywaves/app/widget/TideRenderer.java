@@ -20,8 +20,8 @@ final class TideRenderer {
     private static final int SUN = 0xFFFFCC33;
     private final int GROUND, WATER, BOX, ACCENT, SOFT, INK;
 
-    /** En dessous de cette hauteur d'eau sur le seuil, le panneau passe en alerte rouge. */
-    private static final double SILL_WARNING_M = 3.0;
+    /** Hauteur d'eau sur le seuil sous laquelle le panneau passe en alerte : le réglage de l'app, comme la notification. */
+    private final double sillWarning;
     /** Même correction de la mesure brute que dans l'app (domain/sillLevel.ts). */
     private static final double OBSERVED_CORRECTION_M = -0.1;
     /** Hauteur du seuil en m, ou NaN si ce port n'a pas de seuil. */
@@ -32,7 +32,8 @@ final class TideRenderer {
     /** Image « éteinte » du clignotement. */
     boolean blinkOff;
 
-    TideRenderer(boolean night, double sill) {
+    TideRenderer(boolean night, double sill, double sillWarning) {
+        this.sillWarning = sillWarning;
         this.sill = sill;
         GROUND = night ? 0xFF041F26 : 0xFF063B45;
         WATER = night ? 0xFF0B3A43 : 0xFF0D5C69;
@@ -122,7 +123,7 @@ final class TideRenderer {
             double water = (fresh ? d.gaugeValue + OBSERVED_CORRECTION_M : d.levelAt(now)) - sill;
             // Le widget n'est redessiné que toutes les 30 min : on alerte aussi sur la demi-heure à venir.
             double soon = water + d.levelAt(now + 30 * 60_000L) - d.levelAt(now);
-            danger = Math.min(water, soon) < SILL_WARNING_M;
+            danger = Math.min(water, soon) < sillWarning;
             sillText = "Seuil " + (fresh ? "" : "≈ ") + (water < 0 ? "−" : "+") + num(Math.abs(water), 1) + " m";
         }
         if (sillText != null) {
