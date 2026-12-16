@@ -17,8 +17,17 @@ import org.json.JSONArray;
 
 /** Dessine le widget dans un bitmap. Toutes les cotes sont en dp. */
 final class TideRenderer {
-    private static final int GROUND = 0xFF063B45, WATER = 0xFF0D5C69, BOX = 0xFF1A6E7B,
-            ACCENT = 0xFF7DF0DC, SOFT = 0xFFB9DDE0, INK = 0xFFFFFFFF, SUN = 0xFFFFCC33;
+    private static final int SUN = 0xFFFFCC33;
+    private final int GROUND, WATER, BOX, ACCENT, SOFT, INK;
+
+    TideRenderer(boolean night) {
+        GROUND = night ? 0xFF041F26 : 0xFF063B45;
+        WATER = night ? 0xFF0B3A43 : 0xFF0D5C69;
+        BOX = night ? 0xFF1C525C : 0xFF1A6E7B;
+        ACCENT = night ? 0xFF6FE3CF : 0xFF7DF0DC;
+        SOFT = night ? 0xFFAACBCE : 0xFFB9DDE0;
+        INK = night ? 0xFFF1F6F6 : 0xFFFFFFFF;
+    }
     private static final TimeZone ZONE = TimeZone.getTimeZone("Europe/Paris");
     private static final String[] COMPASS = {"N", "NE", "E", "SE", "S", "SO", "O", "NO"};
 
@@ -37,7 +46,7 @@ final class TideRenderer {
         boolean wide = w >= 250, tall = h >= 280;
         float edge = w < 150 ? 14 : 20, top = h < 140 ? 10 : 16;
         float titleRoom = w - edge - 52;
-        text(fit(name, 15, titleRoom, true), edge, top + 15, 15, ACCENT, true, Paint.Align.LEFT);
+        text(fit(name, 15, titleRoom, true), edge, top + 18, 15, ACCENT, true, Paint.Align.LEFT);
 
         refreshIcon(w - 32, 32);
 
@@ -62,12 +71,13 @@ final class TideRenderer {
         if (now - d.fetchedAt > 3 * TideData.HOUR) meta = "données de " + clock(d.fetchedAt);
 
         float hero = h < 140 ? 28 : 34;
-        float y = top + 20 + hero;
+        boolean roomy = wide && h >= 190;
+        float y = top + (roomy ? 33 : 20) + hero;
         float leftRoom = wide ? w * 0.5f - edge : w - 2 * edge;
         text(fit(wave, hero, leftRoom, true), edge, y, hero, INK, true, Paint.Align.LEFT);
         boolean showMeta = h >= 180;
         if (showMeta) {
-            y += 22;
+            y += roomy ? 26 : 22;
             text(fit(meta, 14, wide ? w * 0.52f - edge : w - 2 * edge, false), edge, y, 14, SOFT, false, Paint.Align.LEFT);
         }
 
@@ -78,9 +88,9 @@ final class TideRenderer {
             if (next != null) {
                 text(next.high ? "Pleine mer" : "Basse mer", x, ry, 15, ACCENT, true, Paint.Align.RIGHT);
                 String when = clock(next.t) + (metres && w >= 300 ? " · " + num(next.v, 1) + " m" : "");
-                text(when, x, ry + 21, 15, INK, false, Paint.Align.RIGHT);
+                text(when, x, ry + (roomy ? 23 : 21), 15, INK, false, Paint.Align.RIGHT);
             }
-            if (coefText != null && h >= 180) text(coefText, x, ry + 42, 15, SOFT, false, Paint.Align.RIGHT);
+            if (coefText != null && h >= 180) text(coefText, x, ry + (roomy ? 47 : 42), 15, SOFT, false, Paint.Align.RIGHT);
         } else if (coefText != null && h >= 200) {
             y += 19;
             text(coefText, edge, y, 13, SOFT, false, Paint.Align.LEFT);
@@ -99,7 +109,7 @@ final class TideRenderer {
         float seaTop = y + 6;
         float footer = tall ? 0 : (wide ? (h >= 190 ? 26 : 0) : 30);
         float seaH = tall ? Math.min(130, h * 0.28f) : h - seaTop - footer;
-        float t0 = seaTop + Math.min(30, seaH * 0.38f), t1 = seaTop + seaH * 0.8f;
+        float t0 = seaTop + Math.min(30, seaH * (roomy && !tall ? 0.33f : 0.38f)), t1 = seaTop + seaH * (roomy && !tall ? 0.72f : 0.8f);
         if (t1 < t0 + 8) t1 = t0 + 8;
 
         int n = 96;
@@ -158,10 +168,10 @@ final class TideRenderer {
             }
             return bmp;
         }
-        float axisY = tall ? seaTop + seaH + 14 : h - 11;
+        float axisY = tall ? seaTop + seaH + 14 : h - 20;
         if (tall || h >= 190) {
             int[] hours = w < 230 ? new int[]{6, 18} : new int[]{6, 12, 18};
-            for (int hour : hours) text(hour + " h", w * hour / 24f, axisY, 12, SOFT, false, Paint.Align.CENTER);
+            for (int hour : hours) text((hour < 10 ? "0" : "") + hour + " h", w * hour / 24f, axisY, 12, SOFT, false, Paint.Align.CENTER);
         }
         if (tall) {
             List<TideData.Extreme> rows = new ArrayList<>();
@@ -196,7 +206,7 @@ final class TideRenderer {
         p.setStrokeWidth(2.2f);
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setColor(INK);
-        c.drawArc(new RectF(cx - 7, cy - 7, cx + 7, cy + 7), -20, 300, false, p);
+        c.drawArc(new RectF(cx - 7, cy - 7, cx + 7, cy + 7), 25, 310, false, p);
         Path tip = new Path();
         tip.moveTo(cx + 7.5f, cy - 8.5f);
         tip.lineTo(cx + 7.5f, cy - 2.5f);

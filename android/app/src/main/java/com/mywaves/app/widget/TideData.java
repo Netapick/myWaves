@@ -22,8 +22,9 @@ import org.json.JSONObject;
 final class TideData {
     static final long HOUR = 3_600_000L;
     static final long DAY = 86_400_000L;
-    /** Même référence que src/domain/tideCoefficient.ts. */
-    private static final double BREST_REFERENCE_RANGE_M = 6.1;
+    /** Mètres de marnage à Saint-Malo pour un point de coefficient. */
+    private static final double SAINT_MALO_M_PER_POINT = 0.118;
+    private static final int SAINT_MALO_STATION = 410;
 
     static final class Extreme {
         final long t;
@@ -40,7 +41,10 @@ final class TideData {
     long fetchedAt;
     /** Extrêmes en mètres ; au-dessus du zéro hydrographique si {@link #hasDatum}. */
     List<Extreme> tide = new ArrayList<>();
-    List<Extreme> brest = new ArrayList<>();
+    /** Extrêmes du modèle à Saint-Malo, port de calcul du coefficient estimé. */
+    List<Extreme> reference = new ArrayList<>();
+    /** Rapport marnage mesuré / marnage du modèle. */
+    double scale = 1;
     boolean hasDatum;
     long gaugeTime;
     double gaugeValue = Double.NaN;
@@ -64,12 +68,12 @@ final class TideData {
         return tide.get(tide.size() - 1).v;
     }
 
-    /** Coefficient estimé sur le marnage à Brest, ou -1. */
+    /** Coefficient estimé sur le marnage à Saint-Malo, ou -1. */
     int coefficient(long now) {
-        for (int i = 1; i < brest.size(); i++) {
-            if (brest.get(i).t > now) {
-                double range = Math.abs(brest.get(i).v - brest.get(i - 1).v);
-                return (int) Math.round(Math.max(20, Math.min(120, range / BREST_REFERENCE_RANGE_M * 100)));
+        for (int i = 1; i < reference.size(); i++) {
+            if (reference.get(i).t > now) {
+                double range = Math.abs(reference.get(i).v - reference.get(i - 1).v) * scale;
+                return (int) Math.round(Math.max(20, Math.min(120, range / SAINT_MALO_M_PER_POINT)));
             }
         }
         return -1;
@@ -77,7 +81,7 @@ final class TideData {
 
     static TideData fetch(double lat, double lon, int stationId, long now) throws IOException, JSONException {
         String url = String.format(Locale.US,
-                "https://marine-api.open-meteo.com/v1/marine?latitude=%.4f,48.3809&longitude=%.4f,-4.4954"
+                "https://marine-api.open-meteo.com/v1/marine?latitude=%.4f,48.6405&longitude=%.4f,-2.0255"
                         + "&hourly=sea_level_height_msl,wave_height,wave_period,wave_direction"
                         + "&timeformat=unixtime&timezone=GMT&past_days=2&forecast_days=3&cell_selection=sea",
                 lat, lon);
@@ -89,17 +93,25 @@ final class TideData {
 
         TideData d = new TideData();
         d.fetchedAt = now;
-        double datum = 0;
-        if (stationId > 0) {
-            try {
-                datum = d.readGauge(stationId, time, level, now);
-            } catch (IOException | JSONException | ParseException e) {
-                datum = 0; // marégraphe indisponible : on garde la courbe du modèle
-            }
+        JSONArray refTime = ref.getJSONArray("time"), refLevel = ref.getJSONArray("sea_level_height_msl");
+        Fit local = stationId > 0 ? d.readGauge(stationId, time, level, now) : null;
+        Fit saintMalo = stationId == SAINT_MALO_STATION ? local : d.readGauge(SAINT_MALO_STATION, refTime, refLevel, now);
+        if (saintMalo != null) d.scale = saintMalo.scale;
+        d.gaugeTime = 0;
+        d.gaugeValue = Double.NaN;
+        if (local != null) {
+            d.hasDatum = local.complete;
+            d.gaugeTime = local.lastTime;
+            d.gaugeValue = local.lastValue;
         }
-        d.tide = extremes(time, level, datum);
+        d.tide = extremes(time, level, d.hasDatum ? local.datum : 0);
+        if (d.hasDatum) {
+            List<Extreme> shifted = new ArrayList<>();
+            for (Extreme e : d.tide) shifted.add(new Extreme(e.t + local.lag, e.v, e.high));
+            d.tide = shifted;
+        }
         if (d.tide.size() < 2) throw new IOException("Pas de marée pour ce spot");
-        d.brest = extremes(ref.getJSONArray("time"), ref.getJSONArray("sea_level_height_msl"), 0);
+        d.reference = extremes(refTime, refLevel, 0);
         JSONArray h = spot.optJSONArray("wave_height"), p = spot.optJSONArray("wave_period"),
                 dir = spot.optJSONArray("wave_direction");
         for (int i = 0; h != null && i < time.length(); i++) {
@@ -113,49 +125,91 @@ final class TideData {
         return d;
     }
 
-    /** Lit le marégraphe et renvoie le décalage modèle → zéro hydrographique. */
-    private double readGauge(int stationId, JSONArray time, JSONArray level, long now)
-            throws IOException, JSONException, ParseException {
-        SimpleDateFormat day = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
-        day.setTimeZone(TimeZone.getTimeZone("UTC"));
-        String url = "https://services.data.shom.fr/maregraphie/observation/json/" + stationId
-                + "?sources=1&dtStart=" + day.format(new Date(now - 13 * HOUR)) + "&dtEnd=" + day.format(new Date(now + DAY));
-        JSONArray obs = new JSONObject(get(url)).getJSONArray("data");
-        SimpleDateFormat stamp = new SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.US);
-        stamp.setTimeZone(TimeZone.getTimeZone("UTC"));
-        double sum = 0;
-        int n = 0;
-        long first = Long.MAX_VALUE, last = 0;
-        for (int k = 0; k < obs.length(); k++) {
-            JSONObject o = obs.getJSONObject(k);
-            if (o.isNull("value")) continue;
-            long t = stamp.parse(o.getString("timestamp").replace('-', '/')).getTime();
-            double v = o.getDouble("value");
-            if (t > now + 600_000) continue;
-            if (t > gaugeTime) {
-                gaugeTime = t;
-                gaugeValue = v;
+    /** Recalage du modèle sur un marégraphe. */
+    private static final class Fit {
+        boolean complete;
+        double datum, scale = 1, lastValue = Double.NaN;
+        long lag, lastTime;
+    }
+
+    /**
+     * Compare les 13 dernières heures de mesures au modèle : décalage horaire (le modèle
+     * peut avoir près d'une heure d'avance), zéro hydrographique et rapport de marnage.
+     */
+    private Fit readGauge(int stationId, JSONArray time, JSONArray level, long now) {
+        try {
+            SimpleDateFormat day = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            day.setTimeZone(TimeZone.getTimeZone("UTC"));
+            String url = "https://services.data.shom.fr/maregraphie/observation/json/" + stationId
+                    + "?sources=1&dtStart=" + day.format(new Date(now - 13 * HOUR)) + "&dtEnd=" + day.format(new Date(now + DAY));
+            JSONArray obs = new JSONObject(get(url)).getJSONArray("data");
+            SimpleDateFormat stamp = new SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.US);
+            stamp.setTimeZone(TimeZone.getTimeZone("UTC"));
+            Fit fit = new Fit();
+            List<long[]> times = new ArrayList<>();
+            List<Double> values = new ArrayList<>();
+            double oLo = Double.MAX_VALUE, oHi = -Double.MAX_VALUE;
+            long first = Long.MAX_VALUE, last = 0, kept = 0;
+            for (int k = 0; k < obs.length(); k++) {
+                JSONObject o = obs.getJSONObject(k);
+                if (o.isNull("value")) continue;
+                long t = stamp.parse(o.getString("timestamp").replace('-', '/')).getTime();
+                double v = o.getDouble("value");
+                if (t > now + 600_000) continue;
+                if (t > fit.lastTime) {
+                    fit.lastTime = t;
+                    fit.lastValue = v;
+                }
+                if (t < now - (long) (12.42 * HOUR) || t - kept < 300_000) continue;
+                kept = t;
+                times.add(new long[]{t});
+                values.add(v);
+                oLo = Math.min(oLo, v);
+                oHi = Math.max(oHi, v);
+                first = Math.min(first, t);
+                last = Math.max(last, t);
             }
-            if (t < now - (long) (12.42 * HOUR)) continue;
-            for (int i = 1; i < time.length(); i++) {
-                long b = time.getLong(i) * 1000;
-                if (b > t) {
-                    if (level.isNull(i - 1) || level.isNull(i)) break;
-                    long a = time.getLong(i - 1) * 1000;
-                    double m = level.getDouble(i - 1) + (level.getDouble(i) - level.getDouble(i - 1)) * (t - a) / (double) (b - a);
-                    sum += v - m;
+            if (times.size() <= 30 || last - first <= 11 * HOUR) return fit;
+            double best = Double.MAX_VALUE;
+            for (long lag = -120 * 60_000L; lag <= 120 * 60_000L; lag += 300_000L) {
+                double n = 0, sm = 0, so = 0, smm = 0, soo = 0, smo = 0, mLo = Double.MAX_VALUE, mHi = -Double.MAX_VALUE;
+                for (int k = 0; k < times.size(); k++) {
+                    double m = modelAt(time, level, times.get(k)[0] - lag);
+                    if (Double.isNaN(m)) continue;
+                    double v = values.get(k);
                     n++;
-                    first = Math.min(first, t);
-                    last = Math.max(last, t);
-                    break;
+                    sm += m;
+                    so += v;
+                    smm += m * m;
+                    soo += v * v;
+                    smo += m * v;
+                    mLo = Math.min(mLo, m);
+                    mHi = Math.max(mHi, m);
+                }
+                if (n <= 30) continue;
+                double vm = smm / n - (sm / n) * (sm / n), vo = soo / n - (so / n) * (so / n);
+                if (vm <= 0 || vo <= 0) continue;
+                double miss = 1 - (smo / n - (sm / n) * (so / n)) / Math.sqrt(vm * vo);
+                if (miss < best) {
+                    best = miss;
+                    fit.complete = true;
+                    fit.lag = lag;
+                    fit.datum = (so - sm) / n;
+                    if (mHi - mLo > 1) fit.scale = Math.min(2, Math.max(0.5, (oHi - oLo) / (mHi - mLo)));
                 }
             }
+            return fit;
+        } catch (IOException | JSONException | ParseException e) {
+            return null; // marégraphe indisponible : on garde le modèle brut
         }
-        if (n > 30 && last - first > 11 * HOUR) {
-            hasDatum = true;
-            return sum / n;
-        }
-        return 0;
+    }
+
+    private static double modelAt(JSONArray time, JSONArray level, long t) throws JSONException {
+        long t0 = time.getLong(0) * 1000;
+        int i = (int) ((t - t0) / HOUR);
+        if (t < t0 || i + 1 >= time.length() || level.isNull(i) || level.isNull(i + 1)) return Double.NaN;
+        double f = (t - t0 - i * HOUR) / (double) HOUR;
+        return level.getDouble(i) + (level.getDouble(i + 1) - level.getDouble(i)) * f;
     }
 
     static List<Extreme> extremes(JSONArray time, JSONArray level, double datum) throws JSONException {
@@ -193,8 +247,8 @@ final class TideData {
 
     String toJson() throws JSONException {
         JSONObject o = new JSONObject();
-        o.put("at", fetchedAt).put("datum", hasDatum).put("waves", waves);
-        o.put("tide", pack(tide)).put("brest", pack(brest));
+        o.put("at", fetchedAt).put("datum", hasDatum).put("waves", waves).put("scale", scale);
+        o.put("tide", pack(tide)).put("reference", pack(reference));
         if (!Double.isNaN(gaugeValue)) o.put("gt", gaugeTime).put("gv", gaugeValue);
         return o.toString();
     }
@@ -206,7 +260,8 @@ final class TideData {
         d.hasDatum = o.getBoolean("datum");
         d.waves = o.getJSONArray("waves");
         d.tide = unpack(o.getJSONArray("tide"));
-        d.brest = unpack(o.getJSONArray("brest"));
+        d.reference = unpack(o.getJSONArray("reference"));
+        d.scale = o.optDouble("scale", 1);
         if (o.has("gv")) {
             d.gaugeTime = o.getLong("gt");
             d.gaugeValue = o.getDouble("gv");

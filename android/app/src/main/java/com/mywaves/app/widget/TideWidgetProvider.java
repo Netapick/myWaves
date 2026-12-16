@@ -108,9 +108,12 @@ public class TideWidgetProvider extends AppWidgetProvider {
         // Plafonne la taille du bitmap envoyé au lanceur (limite de transaction Android).
         float scale = Math.min(context.getResources().getDisplayMetrics().density, (float) Math.sqrt(900_000.0 / (w * h)));
 
-        String name = spot.optString("name", "myWaves");
+        String name = "saint-malo-sablons".equals(spotId) ? "Les Sablons"
+                : spot.optString("name", "myWaves").split(" — ")[0];
+        boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.tide_widget);
-        views.setImageViewBitmap(R.id.tide_image, new TideRenderer().draw(w, h, scale, name, data, message, now));
+        views.setImageViewBitmap(R.id.tide_image, new TideRenderer(night).draw(w, h, scale, name, data, message, now));
         views.setContentDescription(R.id.tide_image, "Marée et vagues, " + name);
 
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
