@@ -43,6 +43,20 @@ final class Spots {
         return best;
     }
 
+    /** Marégraphe le plus proche à moins de maxKm : {id, latitude, longitude}, ou null. */
+    static double[] nearestGauge(double lat, double lon, double maxKm) {
+        double[] best = null;
+        double bestKm = maxKm;
+        for (double[] g : GAUGES) {
+            double km = 111 * Math.hypot(g[1] - lat, (g[2] - lon) * Math.cos(Math.toRadians(lat)));
+            if (km < bestKm) {
+                bestKm = km;
+                best = g;
+            }
+        }
+        return best;
+    }
+
     /** Recherche d'un lieu par son nom. Appel réseau. */
     static List<JSONObject> search(String query) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL("https://geocoding-api.open-meteo.com/v1/search?count=10&language=fr&format=json&name="
@@ -90,6 +104,14 @@ final class Spots {
         }
         if (out.isEmpty()) out.add(defaultSpot());
         return out;
+    }
+
+    /** PM/BM calculées par l'app pour ce spot, ou null. */
+    static JSONArray appTide(Context context, String id) {
+        for (JSONObject s : all(context)) {
+            if (id.equals(s.optString("id"))) return s.optJSONArray("appTide");
+        }
+        return null;
     }
 
     static JSONObject defaultSpot() {

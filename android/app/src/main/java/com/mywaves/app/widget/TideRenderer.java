@@ -108,7 +108,7 @@ final class TideRenderer {
             float x = w - edge, ry = top + 20 + 26;
             if (next != null) {
                 text(next.high ? "Pleine mer" : "Basse mer", x, ry, 15, ACCENT, true, Paint.Align.RIGHT);
-                String when = clock(next.t) + (metres && w >= 300 ? " · " + num(next.v, 1) + " m" : "");
+                String when = clock(next.t) + (metres && w >= 300 ? " · " + (d.approx ? "≈ " : "") + num(next.v, 1) + " m" : "");
                 text(when, x, ry + (roomy ? 23 : 21), 15, INK, false, Paint.Align.RIGHT);
             }
             if (coefText != null && h >= 180) text(coefText, x, ry + (roomy ? 47 : 42), 15, SOFT, false, Paint.Align.RIGHT);
@@ -213,7 +213,7 @@ final class TideRenderer {
                 if (wide) {
                     text(kind, edge, ry, 15, color, on, Paint.Align.LEFT);
                     text(clock(e.t), edge + 50, ry, 15, color, on, Paint.Align.LEFT);
-                    if (metres) text(num(e.v, 1) + " m", w - edge, ry, 15, color, on, Paint.Align.RIGHT);
+                    if (metres) text((d.approx ? "≈ " : "") + num(e.v, 1) + " m", w - edge, ry, 15, color, on, Paint.Align.RIGHT);
                 } else {
                     text(fit(kind + " " + clock(e.t), 13, w - 2 * edge, on), edge, ry, 13, color, on, Paint.Align.LEFT);
                 }

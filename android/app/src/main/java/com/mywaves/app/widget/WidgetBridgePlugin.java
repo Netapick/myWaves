@@ -41,6 +41,8 @@ public class WidgetBridgePlugin extends Plugin {
             return;
         }
         TideWidgetProvider.prefs(getContext()).edit().putString("spots", spots.toString()).apply();
+        getContext().sendBroadcast(new Intent(getContext(), TideWidgetProvider.class)
+                .setAction(TideWidgetProvider.ACTION_REFRESH));
         call.resolve();
     }
 }

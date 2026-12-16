@@ -46,6 +46,8 @@ final class TideData {
     /** Rapport marnage mesuré / marnage du modèle. */
     double scale = 1;
     boolean hasDatum;
+    /** Hauteurs et heures déduites d'un marégraphe éloigné du port. */
+    boolean approx;
     long gaugeTime;
     double gaugeValue = Double.NaN;
     /** Lignes [instant ms, hauteur m, période s, direction °]. */
@@ -79,12 +81,14 @@ final class TideData {
         return -1;
     }
 
-    static TideData fetch(double lat, double lon, int stationId, long now) throws IOException, JSONException {
+    static TideData fetch(double lat, double lon, int stationId, JSONArray appTide, long now) throws IOException, JSONException {
+        double[] far = stationId > 0 ? null : Spots.nearestGauge(lat, lon, 60);
+        double farLat = far == null ? 48.6405 : far[1], farLon = far == null ? -2.0255 : far[2];
         String url = String.format(Locale.US,
-                "https://marine-api.open-meteo.com/v1/marine?latitude=%.4f,48.6405&longitude=%.4f,-2.0255"
+                "https://marine-api.open-meteo.com/v1/marine?latitude=%.4f,48.6405,%.4f&longitude=%.4f,-2.0255,%.4f"
                         + "&hourly=sea_level_height_msl,wave_height,wave_period,wave_direction"
                         + "&timeformat=unixtime&timezone=GMT&past_days=2&forecast_days=3&cell_selection=sea",
-                lat, lon);
+                lat, farLat, lon, farLon);
         JSONArray both = new JSONArray(get(url));
         JSONObject spot = both.getJSONObject(0).getJSONObject("hourly");
         JSONObject ref = both.getJSONObject(1).getJSONObject("hourly");
@@ -104,11 +108,38 @@ final class TideData {
             d.gaugeTime = local.lastTime;
             d.gaugeValue = local.lastValue;
         }
-        d.tide = extremes(time, level, d.hasDatum ? local.datum : 0);
-        if (d.hasDatum) {
-            List<Extreme> shifted = new ArrayList<>();
-            for (Extreme e : d.tide) shifted.add(new Extreme(e.t + local.lag, e.v, e.high));
-            d.tide = shifted;
+        Fit used = d.hasDatum ? local : null;
+        double datum = used == null ? 0 : used.datum;
+        if (far != null) {
+            int farId = (int) far[0];
+            JSONObject g = both.getJSONObject(2).getJSONObject("hourly");
+            JSONArray gTime = g.getJSONArray("time"), gLevel = g.getJSONArray("sea_level_height_msl");
+            Fit remote = farId == SAINT_MALO_STATION ? saintMalo : new TideData().readGauge(farId, gTime, gLevel, now);
+            double gRange = spread(gLevel), lRange = spread(level);
+            if (remote != null && remote.complete && gRange > 0 && lRange > 0) {
+                used = remote;
+                // Le niveau moyen au-dessus du zéro des cartes suit à peu près le marnage local.
+                datum = remote.datum * Math.min(1.5, Math.max(0.6, lRange / gRange));
+                d.hasDatum = true;
+                d.approx = true;
+            }
+        }
+        d.tide = extremes(time, level, 0);
+        if (used != null) {
+            List<Extreme> fitted = new ArrayList<>();
+            for (Extreme e : d.tide) fitted.add(new Extreme(e.t + used.lag, e.v * used.scale + datum, e.high));
+            d.tide = fitted;
+        }
+        // Les heures calculées par l'app priment ; seul le zéro des hauteurs reste estimé.
+        if (appTide != null) {
+            List<Extreme> fromApp = new ArrayList<>();
+            for (int i = 0; i < appTide.length(); i++) {
+                JSONArray e = appTide.getJSONArray(i);
+                long t = e.getLong(0);
+                if (t < now - 2 * DAY || t > now + 3 * DAY) continue;
+                fromApp.add(new Extreme(t, e.getDouble(1) + datum, e.getInt(2) == 1));
+            }
+            if (fromApp.size() >= 4 && fromApp.get(fromApp.size() - 1).t > now + DAY / 2) d.tide = fromApp;
         }
         if (d.tide.size() < 2) throw new IOException("Pas de marée pour ce spot");
         d.reference = extremes(refTime, refLevel, 0);
@@ -123,6 +154,16 @@ final class TideData {
             d.waves.put(row);
         }
         return d;
+    }
+
+    private static double spread(JSONArray level) throws JSONException {
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+        for (int i = 0; i < level.length(); i++) {
+            if (level.isNull(i)) continue;
+            lo = Math.min(lo, level.getDouble(i));
+            hi = Math.max(hi, level.getDouble(i));
+        }
+        return hi - lo;
     }
 
     /** Recalage du modèle sur un marégraphe. */
@@ -247,7 +288,7 @@ final class TideData {
 
     String toJson() throws JSONException {
         JSONObject o = new JSONObject();
-        o.put("at", fetchedAt).put("datum", hasDatum).put("waves", waves).put("scale", scale);
+        o.put("at", fetchedAt).put("datum", hasDatum).put("waves", waves).put("scale", scale).put("approx", approx);
         o.put("tide", pack(tide)).put("reference", pack(reference));
         if (!Double.isNaN(gaugeValue)) o.put("gt", gaugeTime).put("gv", gaugeValue);
         return o.toString();
@@ -262,6 +303,7 @@ final class TideData {
         d.tide = unpack(o.getJSONArray("tide"));
         d.reference = unpack(o.getJSONArray("reference"));
         d.scale = o.optDouble("scale", 1);
+        d.approx = o.optBoolean("approx");
         if (o.has("gv")) {
             d.gaugeTime = o.getLong("gt");
             d.gaugeValue = o.getDouble("gv");

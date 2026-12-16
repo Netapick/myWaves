@@ -89,7 +89,8 @@ public class TideWidgetProvider extends AppWidgetProvider {
         if (network || data == null) {
             try {
                 data = TideData.fetch(spot.optDouble("latitude"), spot.optDouble("longitude"),
-                        spot.optInt("shomStationId", 0), now);
+                        spot.optInt("shomStationId", 0),
+                        Spots.appTide(context, spotId), now);
                 prefs.edit().putString("data_" + id, data.toJson()).apply();
             } catch (Exception e) {
                 message = "Marées indisponibles";
