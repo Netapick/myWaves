@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { useFavoriteSpots } from '../hooks/useFavoriteSpots'
+import { useSettings } from '../hooks/useSettings'
 import { SEED_SPOTS, type Spot } from '../domain/spot'
 import { findNearestMarcTable, predictMarcTideHeightSeries } from '../domain/marcCurrent'
 import { MARC_CURRENT_ATLAS } from '../domain/marcCurrentAtlas.generated'
@@ -24,7 +25,7 @@ function withAppTide(spot: Spot): WidgetSpot {
 }
 
 interface WidgetBridgePlugin {
-  setSpots(options: { spots: WidgetSpot[] }): Promise<void>
+  setSpots(options: { spots: WidgetSpot[]; sillHeightM: number }): Promise<void>
   addListener(
     event: 'openSpot',
     listener: (data: { spotId: string }) => void,
@@ -41,14 +42,16 @@ const WidgetBridge = registerPlugin<WidgetBridgePlugin>('WidgetBridge')
 export function useWidgetBridge(): void {
   const navigate = useNavigate()
   const favorites = useFavoriteSpots()
+  const { settings, loaded } = useSettings()
+  const sillHeightM = settings.sillHeightM
   const android = Capacitor.getPlatform() === 'android'
 
   useEffect(() => {
-    if (!android || !favorites) return
+    if (!android || !favorites || !loaded) return
     const byId = new Map<string, Spot>()
     for (const spot of [...SEED_SPOTS, ...favorites]) byId.set(spot.id, { ...byId.get(spot.id), ...spot })
-    WidgetBridge.setSpots({ spots: [...byId.values()].map(withAppTide) }).catch((e: unknown) => console.warn('widget', e))
-  }, [android, favorites])
+    WidgetBridge.setSpots({ spots: [...byId.values()].map(withAppTide), sillHeightM }).catch((e: unknown) => console.warn('widget', e))
+  }, [android, favorites, loaded, sillHeightM])
 
   useEffect(() => {
     if (!android) return

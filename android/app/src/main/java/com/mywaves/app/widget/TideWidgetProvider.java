@@ -114,7 +114,7 @@ public class TideWidgetProvider extends AppWidgetProvider {
         boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.tide_widget);
-        views.setImageViewBitmap(R.id.tide_image, new TideRenderer(night).draw(w, h, scale, name, data, message, now));
+        views.setImageViewBitmap(R.id.tide_image, new TideRenderer(night, "saint-malo-sablons".equals(spotId) ? prefs.getFloat("sill", 2f) : Double.NaN).draw(w, h, scale, name, data, message, now));
         views.setContentDescription(R.id.tide_image, "Marée et vagues, " + name);
 
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;

@@ -20,7 +20,15 @@ final class TideRenderer {
     private static final int SUN = 0xFFFFCC33;
     private final int GROUND, WATER, BOX, ACCENT, SOFT, INK;
 
-    TideRenderer(boolean night) {
+    /** En dessous de cette hauteur d'eau sur le seuil, le panneau passe en alerte rouge. */
+    private static final double SILL_WARNING_M = 3.0;
+    /** Même correction de la mesure brute que dans l'app (domain/sillLevel.ts). */
+    private static final double OBSERVED_CORRECTION_M = -0.1;
+    /** Hauteur du seuil en m, ou NaN si ce port n'a pas de seuil. */
+    private final double sill;
+
+    TideRenderer(boolean night, double sill) {
+        this.sill = sill;
         GROUND = night ? 0xFF041F26 : 0xFF063B45;
         WATER = night ? 0xFF0B3A43 : 0xFF0D5C69;
         BOX = night ? 0xFF1C525C : 0xFF1A6E7B;
@@ -102,6 +110,21 @@ final class TideRenderer {
             text(fit(meta, 14, wide ? w * 0.52f - edge : w - 2 * edge, false), edge, y, 14, SOFT, false, Paint.Align.LEFT);
         }
 
+        String sillText = null;
+        boolean danger = false;
+        if (!Double.isNaN(sill) && metres && !d.approx) {
+            boolean fresh = !Double.isNaN(d.gaugeValue) && now - d.gaugeTime < 45 * 60_000L;
+            double water = (fresh ? d.gaugeValue + OBSERVED_CORRECTION_M : d.levelAt(now)) - sill;
+            // Le widget n'est redessiné que toutes les 30 min : on alerte aussi sur la demi-heure à venir.
+            double soon = water + d.levelAt(now + 30 * 60_000L) - d.levelAt(now);
+            danger = Math.min(water, soon) < SILL_WARNING_M;
+            sillText = "Seuil " + (fresh ? "" : "≈ ") + (water < 0 ? "−" : "+") + num(Math.abs(water), 1) + " m";
+        }
+        if (sillText != null) {
+            if (wide) sillBadge(sillText, danger, w - 56, top - 1, w - 56 - caret - 22);
+            else if (h >= 200) sillBadge(sillText, danger, -edge, h - (tall ? 34 : 56), w - 2 * edge);
+        }
+
         int coef = d.coefficient(now);
         String coefText = coef > 0 ? "Coef ≈ " + coef : null;
         if (wide) {
@@ -112,7 +135,7 @@ final class TideRenderer {
                 text(when, x, ry + (roomy ? 23 : 21), 15, INK, false, Paint.Align.RIGHT);
             }
             if (coefText != null && h >= 180) text(coefText, x, ry + (roomy ? 47 : 42), 15, SOFT, false, Paint.Align.RIGHT);
-        } else if (coefText != null && h >= 200) {
+        } else if (coefText != null && h >= 200 && (sillText == null || tall)) {
             y += 19;
             text(coefText, edge, y, 13, SOFT, false, Paint.Align.LEFT);
         }
@@ -200,7 +223,7 @@ final class TideRenderer {
         if (tall) {
             List<TideData.Extreme> rows = new ArrayList<>();
             for (TideData.Extreme e : d.tide) if (e.t >= start && e.t < end + TideData.DAY / 2) rows.add(e);
-            float room = h - axisY - 26;
+            float room = h - axisY - 26 - (!wide && sillText != null ? 30 : 0);
             int fits = Math.max(1, Math.min(rows.size(), (int) (room / 34)));
             float pitch = room / fits;
             float ry = axisY + 10 + pitch / 2 + 5;
@@ -221,6 +244,29 @@ final class TideRenderer {
             }
         }
         return bmp;
+    }
+
+    /** Pastille du seuil ; x > 0 = bord droit, x < 0 = bord gauche à -x. */
+    private void sillBadge(String label, boolean danger, float x, float y, float room) {
+        float icon = danger ? 20 : 0;
+        style(13, INK, true, Paint.Align.LEFT);
+        float bw = p.measureText(label) + 18 + icon;
+        if (bw > room) return;
+        float left = x > 0 ? x - bw : -x;
+        p.setColor(danger ? 0xFFD92D20 : BOX);
+        c.drawRoundRect(new RectF(left, y, left + bw, y + 26), 13, 13, p);
+        if (danger) {
+            float ix = left + 8, iy = y + 5;
+            Path sign = new Path();
+            sign.moveTo(ix + 8, iy);
+            sign.lineTo(ix + 16.5f, iy + 15);
+            sign.lineTo(ix - 0.5f, iy + 15);
+            sign.close();
+            p.setColor(0xFFFFFFFF);
+            c.drawPath(sign, p);
+            text("!", ix + 8, iy + 13.5f, 12, 0xFFD92D20, true, Paint.Align.CENTER);
+        }
+        text(label, left + 9 + icon, y + 17.5f, 13, 0xFFFFFFFF, true, Paint.Align.LEFT);
     }
 
     private void stroke(Path path, int color, float width) {

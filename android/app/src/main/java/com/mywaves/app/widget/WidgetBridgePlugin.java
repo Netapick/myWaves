@@ -40,7 +40,9 @@ public class WidgetBridgePlugin extends Plugin {
             call.reject("spots manquant");
             return;
         }
-        TideWidgetProvider.prefs(getContext()).edit().putString("spots", spots.toString()).apply();
+        TideWidgetProvider.prefs(getContext()).edit().putString("spots", spots.toString())
+                .putFloat("sill", call.getFloat("sillHeightM", 2f))
+                .apply();
         getContext().sendBroadcast(new Intent(getContext(), TideWidgetProvider.class)
                 .setAction(TideWidgetProvider.ACTION_REFRESH));
         call.resolve();
