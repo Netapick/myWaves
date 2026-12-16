@@ -27,6 +27,11 @@ final class TideRenderer {
     /** Hauteur du seuil en m, ou NaN si ce port n'a pas de seuil. */
     private final double sill;
 
+    /** true après draw() si le panneau d'alerte est affiché : le widget doit clignoter. */
+    boolean alarm;
+    /** Image « éteinte » du clignotement. */
+    boolean blinkOff;
+
     TideRenderer(boolean night, double sill) {
         this.sill = sill;
         GROUND = night ? 0xFF041F26 : 0xFF063B45;
@@ -252,8 +257,10 @@ final class TideRenderer {
         style(13, INK, true, Paint.Align.LEFT);
         float bw = p.measureText(label) + 18 + icon;
         if (bw > room) return;
+        alarm = danger;
+        int red = blinkOff ? 0xFF6E1B18 : 0xFFD92D20;
         float left = x > 0 ? x - bw : -x;
-        p.setColor(danger ? 0xFFD92D20 : BOX);
+        p.setColor(danger ? red : BOX);
         c.drawRoundRect(new RectF(left, y, left + bw, y + 26), 13, 13, p);
         if (danger) {
             float ix = left + 8, iy = y + 5;
@@ -264,7 +271,7 @@ final class TideRenderer {
             sign.close();
             p.setColor(0xFFFFFFFF);
             c.drawPath(sign, p);
-            text("!", ix + 8, iy + 13.5f, 12, 0xFFD92D20, true, Paint.Align.CENTER);
+            text("!", ix + 8, iy + 13.5f, 12, red, true, Paint.Align.CENTER);
         }
         text(label, left + 9 + icon, y + 17.5f, 13, 0xFFFFFFFF, true, Paint.Align.LEFT);
     }

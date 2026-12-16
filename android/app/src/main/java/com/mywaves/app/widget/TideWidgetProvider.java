@@ -11,6 +11,7 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
 import android.widget.RemoteViews;
 import com.mywaves.app.MainActivity;
 import com.mywaves.app.R;
@@ -114,7 +115,19 @@ public class TideWidgetProvider extends AppWidgetProvider {
         boolean night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.tide_widget);
-        views.setImageViewBitmap(R.id.tide_image, new TideRenderer(night, "saint-malo-sablons".equals(spotId) ? prefs.getFloat("sill", 2f) : Double.NaN).draw(w, h, scale, name, data, message, now));
+        TideRenderer renderer = new TideRenderer(night, "saint-malo-sablons".equals(spotId) ? prefs.getFloat("sill", 2f) : Double.NaN);
+        android.graphics.Bitmap image = renderer.draw(w, h, scale, name, data, message, now);
+        if (renderer.alarm) {
+            // Deux images à envoyer au lanceur : moitié moins de pixels chacune.
+            float half = Math.min(scale, (float) Math.sqrt(450_000.0 / (w * h)));
+            views.setImageViewBitmap(R.id.tide_blink_on, renderer.draw(w, h, half, name, data, message, now));
+            renderer.blinkOff = true;
+            views.setImageViewBitmap(R.id.tide_blink_off, renderer.draw(w, h, half, name, data, message, now));
+        } else {
+            views.setImageViewBitmap(R.id.tide_image, image);
+        }
+        views.setViewVisibility(R.id.tide_image, renderer.alarm ? View.INVISIBLE : View.VISIBLE);
+        views.setViewVisibility(R.id.tide_blink, renderer.alarm ? View.VISIBLE : View.GONE);
         views.setContentDescription(R.id.tide_image, "Marée et vagues, " + name);
 
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
@@ -124,7 +137,9 @@ public class TideWidgetProvider extends AppWidgetProvider {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         // Un port trouvé par recherche n'existe pas dans l'app : on ouvre simplement l'app.
         if (!spotId.startsWith("search:")) open.putExtra(EXTRA_SPOT_ID, spotId);
-        views.setOnClickPendingIntent(R.id.tide_image, PendingIntent.getActivity(context, id, open, flags));
+        PendingIntent openApp = PendingIntent.getActivity(context, id, open, flags);
+        views.setOnClickPendingIntent(R.id.tide_image, openApp);
+        views.setOnClickPendingIntent(R.id.tide_blink, openApp);
         Intent port = new Intent(context, TideWidgetConfigActivity.class)
                 .setData(Uri.parse("mywaves-widget://port/" + id))
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)

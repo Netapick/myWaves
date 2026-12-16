@@ -10,6 +10,28 @@
         android:layout_height="match_parent"
         android:scaleType="fitXY" />
 
+    <!-- Deux images alternées, affiché seulement en alerte seuil. -->
+    <ViewFlipper
+        android:id="@+id/tide_blink"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:autoStart="true"
+        android:flipInterval="600"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/tide_blink_on"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+
+        <ImageView
+            android:id="@+id/tide_blink_off"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+    </ViewFlipper>
+
     <FrameLayout
         android:id="@+id/tide_port"
         android:layout_width="match_parent"
